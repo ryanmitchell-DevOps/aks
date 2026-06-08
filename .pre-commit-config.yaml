@@ -1,0 +1,25 @@
+# Pre-commit hooks for Terraform.
+#   pip install pre-commit   (or: brew install pre-commit)
+#   pre-commit install       # install the git hook
+#   pre-commit run -a        # run against all files on demand
+#
+# Requires terraform and tflint on PATH.
+repos:
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.96.2
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_validate
+        args:
+          - --hook-config=--retry-once-with-cleanup=true
+      - id: terraform_tflint
+        args:
+          - --args=--config=__GIT_WORKING_DIR__/.tflint.hcl
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-merge-conflict
+      - id: check-yaml

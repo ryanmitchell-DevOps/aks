@@ -1,0 +1,184 @@
+###############################################################################
+# AKS provisioning pipeline (Azure DevOps)
+#
+# Flow:  Validate  ->  Plan  ->  Apply (manual approval)
+#
+# Auth:  OIDC / workload identity federation via an AzureRM service connection
+#        (no secrets stored in Azure DevOps).
+#
+# One-time setup (see README "Pipeline setup"):
+#   1. Create an AzureRM service connection of type "Workload Identity
+#      federation" and set serviceConnection below to its name.
+#   2. Create an Environment named like environmentName below and add an
+#      "Approvals" check on it — that is what gates the Apply stage.
+#   3. Set the backend* variables to the values from `bootstrap`.
+###############################################################################
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - "**/*.tf"
+      - "azure-pipelines.yml"
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - "**/*.tf"
+      - "azure-pipelines.yml"
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  # --- pipeline / tooling ---
+  terraformVersion: "1.9.8"
+  workingDirectory: "$(System.DefaultWorkingDirectory)"
+  # Name of the AzureRM (workload identity federation) service connection.
+  serviceConnection: "azure-aks-oidc"
+  # Environment with an approval check configured — gates the Apply stage.
+  environmentName: "aks-production"
+
+  # --- remote state backend (from `bootstrap` outputs) ---
+  backendResourceGroup: "tfstate-rg"
+  backendStorageAccount: "tfstateCHANGEME"
+  backendContainer: "tfstate"
+  backendKey: "aks/prod.tfstate"
+
+stages:
+  # ---------------------------------------------------------------------------
+  - stage: Validate
+    displayName: "Validate"
+    jobs:
+      - job: validate
+        displayName: "fmt + validate"
+        steps:
+          - template: .azuredevops/templates/install-terraform.yml
+            parameters:
+              version: $(terraformVersion)
+
+          - script: terraform fmt -check -recursive
+            displayName: "terraform fmt -check"
+            workingDirectory: $(workingDirectory)
+
+          - script: terraform init -backend=false
+            displayName: "terraform init (no backend)"
+            workingDirectory: $(workingDirectory)
+
+          - script: terraform validate
+            displayName: "terraform validate"
+            workingDirectory: $(workingDirectory)
+
+  # ---------------------------------------------------------------------------
+  - stage: Plan
+    displayName: "Plan"
+    dependsOn: Validate
+    jobs:
+      - job: plan
+        displayName: "terraform plan"
+        steps:
+          - template: .azuredevops/templates/install-terraform.yml
+            parameters:
+              version: $(terraformVersion)
+
+          - task: AzureCLI@2
+            displayName: "init + plan"
+            inputs:
+              azureSubscription: $(serviceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              addSpnToEnvironment: true
+              workingDirectory: $(workingDirectory)
+              inlineScript: |
+                set -euo pipefail
+
+                # Hand OIDC credentials from the service connection to Terraform.
+                export ARM_USE_OIDC=true
+                export ARM_OIDC_TOKEN="$idToken"
+                export ARM_CLIENT_ID="$servicePrincipalId"
+                export ARM_TENANT_ID="$tenantId"
+                export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+
+                terraform init \
+                  -backend-config="resource_group_name=$(backendResourceGroup)" \
+                  -backend-config="storage_account_name=$(backendStorageAccount)" \
+                  -backend-config="container_name=$(backendContainer)" \
+                  -backend-config="key=$(backendKey)"
+
+                terraform plan -input=false -out=tfplan
+
+          # Bundle the working dir (incl. .terraform + tfplan) so Apply uses the
+          # exact same providers and plan.
+          - task: ArchiveFiles@2
+            displayName: "archive workspace"
+            inputs:
+              rootFolderOrFile: $(workingDirectory)
+              includeRootFolder: false
+              archiveType: tar
+              tarCompression: gz
+              archiveFile: "$(Build.ArtifactStagingDirectory)/tfworkspace.tar.gz"
+              replaceExistingArchive: true
+
+          - publish: "$(Build.ArtifactStagingDirectory)/tfworkspace.tar.gz"
+            artifact: tfworkspace
+            displayName: "publish plan artifact"
+
+  # ---------------------------------------------------------------------------
+  - stage: Apply
+    displayName: "Apply"
+    dependsOn: Plan
+    # Only apply from main (PR builds stop after Plan).
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: apply
+        displayName: "terraform apply"
+        # The approval check on this environment is the manual gate.
+        environment: $(environmentName)
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: tfworkspace
+                  displayName: "download plan artifact"
+
+                - script: |
+                    set -euo pipefail
+                    mkdir -p "$(workingDirectory)"
+                    tar -xzf "$(Pipeline.Workspace)/tfworkspace/tfworkspace.tar.gz" -C "$(workingDirectory)"
+                  displayName: "restore workspace"
+
+                - template: .azuredevops/templates/install-terraform.yml
+                  parameters:
+                    version: $(terraformVersion)
+
+                - task: AzureCLI@2
+                  displayName: "apply tfplan"
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    addSpnToEnvironment: true
+                    workingDirectory: $(workingDirectory)
+                    inlineScript: |
+                      set -euo pipefail
+
+                      export ARM_USE_OIDC=true
+                      export ARM_OIDC_TOKEN="$idToken"
+                      export ARM_CLIENT_ID="$servicePrincipalId"
+                      export ARM_TENANT_ID="$tenantId"
+                      export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+
+                      # Re-init (provider plugins are restored from the artifact).
+                      terraform init \
+                        -backend-config="resource_group_name=$(backendResourceGroup)" \
+                        -backend-config="storage_account_name=$(backendStorageAccount)" \
+                        -backend-config="container_name=$(backendContainer)" \
+                        -backend-config="key=$(backendKey)"
+
+                      terraform apply -input=false tfplan
