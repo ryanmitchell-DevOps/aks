@@ -241,3 +241,20 @@ systemctl --failed      # still empty
 11. apt-cache policy docker-ce  ->  Installed = bookworm
 12. docker ps  ->  workloads healthy
 ```
+
+2026/06/08 03:46PM WRN github.com/portainer/portainer/api/docker/snapshot.go:52 > unable to snapshot engine information | error="Error response from daemon: client version 1.37 is too old. Minimum supported API version is 1.40, please upgrade your client to a newer vers
+ion" environment=local
+2026/06/08 03:46PM WRN github.com/portainer/portainer/api/docker/snapshot.go:69 > unable to snapshot containers | error="Error response from daemon: client version 1.37 is too old. Minimum supported API version is 1.40, please upgrade your client to a newer version" env
+ironment=local
+2026/06/08 03:46PM WRN github.com/portainer/portainer/api/docker/snapshot.go:74 > unable to snapshot images | error="Error response from daemon: client version 1.37 is too old. Minimum supported API version is 1.40, please upgrade your client to a newer version" environ
+ment=local
+2026/06/08 03:46PM WRN github.com/portainer/portainer/api/docker/snapshot.go:79 > unable to snapshot volumes | error="Error response from daemon: client version 1.37 is too old. Minimum supported API version is 1.40, please upgrade your client to a newer version" enviro
+nment=local
+2026/06/08 03:46PM WRN github.com/portainer/portainer/api/docker/snapshot.go:84 > unable to snapshot networks | error="Error response from daemon: client version 1.37 is too old. Minimum supported API version is 1.40, please upgrade your client to a newer version" envir
+onment=local
+2026/06/08 15:46:38 server: Listening on 0.0.0.0:8000...
+2026/06/08 03:46PM WRN github.com/portainer/portainer/api/docker/snapshot.go:89 > unable to snapshot engine version | error="Error response from daemon: client version 1.37 is too old. Minimum supported API version is 1.40, please upgrade your client to a newer version"
+ environment=local
+2026/06/08 03:46PM FTL github.com/portainer/portainer/api/cmd/portainer/main.go:730 > failed initializing upgrade service | error="failed to determine container platform: failed to retrieve docker info: Error response from daemon: client version 1.37 is too old. Minimum
+ supported API version is 1.40, please upgrade your client to a newer version" stack_trace=[{"func":"NewService","line":"55","source":"upgrade.go"},{"func":"buildServer","line":"728","source":"main.go"},{"func":"main","line":"801","source":"main.go"},{"func":"main","lin
+e":"250","source":"proc.go"},{"func":"goexit","line":"1594","source":"asm_amd64.s"}]
