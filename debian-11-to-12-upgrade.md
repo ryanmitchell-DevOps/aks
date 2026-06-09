@@ -244,3 +244,27 @@ systemctl --failed      # still empty
 
 {"func":"main","line":"801","source":"main.go"},{"func":"main","lin
 e":"250","source":"proc.go"},{"func":"goexit","line":"1594","source":"asm_amd64.s"}]
+
+Steffan created 2 new Online Instances for ICAR.
+
+ 
+
+Could you please create the domain-mappings for them?
+
+ 
+
+FT-ONLINE-INSTANCES-DN25-PRD
+
+Port 80: 25.dairynetbox.devenv.ft.digital.gea.com
+port 443: icar.25.dairynetbox.devenv.ft.digital.gea.com
+FT-ONLINE-INSTANCES-DN24-PRD
+
+Port 80: 24.dairynetbox.devenv.ft.digital.gea.com
+port 443: icar.24.dairynetbox.devenv.ft.digital.gea.com
+ 
+
+Please verify the port 443 for the icar.* subdomains.
+
+I'm not completely sure.
+
+but you could easily check it e.g. at  icar.11.dairynetbox.devenv.ft.digital.gea.com
