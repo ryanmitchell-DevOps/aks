@@ -1,0 +1,190 @@
+{{- if .Values.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Release.Name }}-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Release.Name }}
+  minReplicas: {{ .Values.hpa.minReplicas }}
+  maxReplicas: {{ .Values.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+{{- end }}
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  {{- if not .Values.hpa.enabled }}
+  replicas: {{ .Values.replicaCount | default 1 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      name: {{ .Release.Name }}
+  template:
+    metadata:
+      annotations:
+        # see: https://helm.sh/docs/howto/charts_tips_and_tricks/#automatically-roll-deployments
+        checksum/secrets: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+      labels:
+        name: {{ .Release.Name }}
+        azure.workload.identity/use: "true"
+    spec:
+      containers:
+        - name: {{ .Release.Name }}
+          image: "{{ .Values.terraformOutputs.general.containerRegistryName }}.azurecr.io/{{ .Release.Name }}:{{ .Values.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: "IMAGE_VERSION"
+              value: "{{ .Values.image.tag }}"
+            - name: "SPRING_R2DBC_URL"
+              value: "r2dbc:postgresql://{{ .Values.env.oldDbDomainName}}/sam-data-db?sslmode=require"
+            - name: "COM_GEA_FT_SERVICE_SAM_DATA_R2DBC_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: samDbUsername
+            - name: "COM_GEA_FT_SERVICE_SAM_DATA_R2DBC_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: samDbPassword
+            - name: "COM_GEA_FT_SERVICE_SAM_DATA_R2DBC_HOST"
+              value: "{{ .Values.env.oldDbDomainName}}"
+            - name: "COM_GEA_FT_SERVICE_SAM_DATA_R2DBC_DATABASE"
+              value: "sam-data-db"
+            - name: "COM_GEA_FT_SERVICE_SAM_ANALYTICS_R2DBC_DATABASE"
+              value: "sam-analytics-db"
+            - name: "SPRING_LIQUIBASE_URL"
+              value: "jdbc:postgresql://{{ .Values.env.oldDbDomainName}}/sam-data-db?sslmode=require"
+            - name: "SPRING_LIQUIBASE_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: samDbUsername
+            - name: "SPRING_LIQUIBASE_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: samDbPassword
+            - name: "SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI"
+              value: "{{ .Values.env.jwtIssuerUri }}"
+            - name: "SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI"
+              value: "{{ .Values.env.jwtJwkSetUri }}"
+            - name: "APPLICATIONINSIGHTS_CONNECTION_STRING"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: appInsightsConnectionString
+            - name: "SPRING_PROFILES_ACTIVE"
+              value: "cloud"
+            - name: "LOG_APIERROR_REQUESTBODY"
+              value: "{{ .Values.env.logApiErrorRequestBody }}"
+            - name: "SPRING_CLOUD_AZURE_EVENTHUBS_CONNECTIONSTRING"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: eventhubsConnectionString
+            - name: "SPRING_CLOUD_AZURE_EVENTHUBS_PROCESSOR_CHECKPOINTSTORE_ACCOUNTNAME"
+              value: "{{ .Values.terraformOutputs.general.dncStorageAccountName }}"
+            - name: "SPRING_CLOUD_AZURE_EVENTHUBS_PROCESSOR_CHECKPOINTSTORE_CONTAINERNAME"
+              value: "{{ .Values.env.eventhubsProcessorCheckpointstoreContainername}}"
+            - name: "SPRING_CLOUD_STREAM_BINDINGS_IOTCONSUMERIN0_DESTINATION"
+              value: "{{ .Values.env.springCloudStreamBindingsIotConsumernoDestination}}"
+            - name: "SPRING_CLOUD_STREAM_BINDINGS_IOTCONSUMERIN0_GROUP"
+              value: "sam"
+            - name: "AZURE_CLIENT_ID"
+              value: "{{ .Values.terraformOutputs.samDataService.clientId }}"
+            - name: "AZURE_TENANT_ID"
+              value: "0e17f90f-88a3-4f93-a5d7-cc847cff307e"
+            - name: "IOTHUB_HOSTNAME"
+              value: "{{ .Values.env.iothubHostname}}"
+            - name: "APP_AUTHORIZATION_TOKEN_URL"
+              value: "{{ .Values.env.appAuthorizationTokenUrl}}"
+            - name: "APP_AUTHORIZATION_TOKEN_CLIENTID"
+              value: "{{ .Values.env.appAuthorizationTokenClientid}}"
+            - name: "APP_AUTHORIZATION_TOKEN_CLIENTSECRET"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: appAuthorizationTokenClientSecret
+            - name: "APP_AUTHORIZATION_TOKEN_SCOPE"
+              value: "{{ .Values.env.appAuthorizationTokenScope}}"
+            - name: "APPREGISTRATIONCLIENTID_SYSTEMMONITORINGSERVICE"
+              value: "{{ .Values.env.appRegistrationClientidSystemMonitoringService}}"
+            - name: "JWTCONFIG_JWTSETTINGS_MICROSOFT_ISSUER"
+              value: "{{ .Values.env.microsoftIssuerUri}}"
+            - name: "AUTHORIZATIONSERVICE_ENDPOINT"
+              value: "http://authorization-service:8080"
+            - name: "SPRING_RABBITMQ_HOST"
+              value: "{{ .Values.env.rabbitmqHost }}"
+            - name: "SPRING_RABBITMQ_VIRTUALHOST"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: rabbitmqVirtualHost
+            - name: "SPRING_RABBITMQ_USERNAME"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: rabbitmqUsername
+            - name: "SPRING_RABBITMQ_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: rabbitmqPassword
+            - name: "SERVICEBUS_QUEUE_SAM_QUEUENAME"
+              value: "{{ .Values.env.serviceBusSamQueueName }}"
+            - name: "ENROLLMENTSERVICE_ENDPOINT"
+              value: "http://enrollment-service:8080"
+            - name: "SERVICEBUS_NAMESPACE"
+              value: "{{ .Values.env.serviceBusNamespace }}"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /api/sam/data-service/actuator/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/sam/data-service/actuator/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 20
+          # For memory, it is best practice to set request and limit the same for Java due to the fact that Java does not give back heap memory after increase.
+          resources:
+            requests:
+              memory: "1500Mi"
+              cpu: "350m"
+            limits:
+              memory: "1500Mi"
+              cpu: "1000m"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ "ALL" ]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      securityContext:
+        runAsNonRoot: true
+      serviceAccountName: {{ .Values.terraformOutputs.samDataService.serviceAccountName }}
